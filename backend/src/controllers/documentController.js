@@ -18,7 +18,7 @@ function listDocuments(req, res) {
 }
 
 function downloadDocument(req, res) {
-  const document = documentService.getDocumentById(req.params.id);
+  const document = documentService.getDownloadDataById(req.params.id);
 
   if (!document) {
     return res.status(404).json({ message: 'Documento nao encontrado.' });
