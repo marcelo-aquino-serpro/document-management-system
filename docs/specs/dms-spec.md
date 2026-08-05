@@ -371,4 +371,3 @@ Critérios de aceite:
 - Metadados ficam em memória na fase atual.
 - Testes automatizados do backend cobrem fluxo principal.
 - Frontend consegue integrar com backend via /api para as operações principais.
-
