@@ -1,310 +1,373 @@
-# Especificação - Document Management System
-
+# Especificação Completa - Document Management System
+ 
 ## 1. Objetivo
-
-Entregar um sistema web simples para gerenciamento de documentos que permita
-upload, listagem e download por identificador, com armazenamento local de
-arquivos e metadados em memoria, seguindo Clean Architecture simples no
-backend.
-
+ 
+Entregar um sistema web simples para upload, listagem e download de documentos por usuário, com armazenamento local de arquivos e metadados em memória.
+ 
 ## 2. Escopo
-
+ 
 ### Dentro do escopo
-
-- Upload de documentos com `multipart/form-data`
-- Listagem de documentos enviados
-- Download de documento por identificador
-- Gestao simples por usuario via campo `owner` informado no upload
-- Endpoint operacional de saude (`GET /health`)
-
+ 
+- Upload de documentos via API HTTP
+- Listagem de documentos com metadados
+- Download de documentos por identificador
+- Associação de documento a um dono (owner)
+- Interface frontend consumindo backend via prefixo /api
+ 
 ### Fora do escopo
-
-- Armazenamento externo ou em nuvem
+ 
+- Armazenamento externo (S3, Blob, CDN, etc.)
 - Versionamento de documentos
-- Autenticacao/autorizacao real
-- Banco de dados
-- Paginacao e filtros avancados
-
+- Busca textual dentro do conteúdo dos arquivos
+- Controle avançado de permissões (ACL, RBAC)
+- Persistência de metadados em banco de dados
+ 
 ## 3. Requisitos funcionais
-
-| ID    | Requisito | Criterios de aceitacao |
-| ----- | --------- | ---------------------- |
-| RF-01 | O usuario pode enviar um documento | Dado um `multipart/form-data` com `file` e `owner`, quando o arquivo for valido, o sistema grava o binario em `backend/storage` e retorna `201` com metadados do documento criado |
-| RF-02 | O sistema valida upload | Quando `file` nao for enviado, retorna `400`; quando `owner` estiver vazio, retorna `400`; quando tipo de arquivo nao estiver na whitelist, retorna `415`; quando exceder 10 MB, retorna `413` |
-| RF-03 | O usuario pode listar documentos | Quando chamar `GET /documents`, o sistema retorna `200` com lista de metadados ordenada por `uploadedAt` descendente |
-| RF-04 | O usuario pode baixar documento por id | Quando chamar `GET /documents/:id/download` com id existente, retorna `200` com stream binario e cabecalhos de download; se id nao existir, retorna `404` |
-| RF-05 | O sistema trata inconsistencia arquivo-metadado | Se houver metadado em memoria mas arquivo ausente no disco, `GET /documents/:id/download` retorna `404` |
-| RF-06 | O sistema disponibiliza endpoint de saude | `GET /health` retorna `200` para verificacao operacional da API |
-
-## 4. Requisitos nao funcionais
-
-| ID     | Requisito |
-| ------ | --------- |
-| RNF-01 | Arquivos devem ser gravados exclusivamente no filesystem local em `backend/storage` usando `multer` com `diskStorage` |
-| RNF-02 | Metadados dos documentos devem permanecer em memoria nesta fase (volatil em reinicios) |
-| RNF-03 | Configuracao deve ser feita por variaveis de ambiente (12-Factor), sem valores hardcoded fora de defaults seguros |
-| RNF-04 | Backend deve manter separacao por camadas: `routes -> controllers -> services -> repositories` |
-| RNF-05 | Erros da API devem seguir formato padrao JSON: `{ "error": { "code", "message", "details?" } }` |
-| RNF-06 | Integracao frontend-backend em desenvolvimento deve usar prefixo `/api` via proxy do Vite |
-| RNF-07 | Solucao deve usar JavaScript puro (sem TypeScript) |
-
+ 
+| ID | Requisito | Prioridade | Critério de aceite |
+| --- | --- | --- | --- |
+| RF-01 | O usuário deve conseguir enviar um documento | Alta | Dado um arquivo válido, quando enviar para POST /upload, então o backend grava o arquivo em backend/storage e retorna metadados com id |
+| RF-02 | O sistema deve associar o documento a um owner | Alta | Dado um upload válido, quando informar owner, então a resposta inclui owner e este valor fica disponível na listagem |
+| RF-03 | O usuário deve conseguir listar documentos enviados | Alta | Dado ao menos um upload concluído, quando chamar GET /documents, então recebe lista com metadados dos documentos |
+| RF-04 | O usuário deve conseguir baixar um documento pelo id | Alta | Dado um id existente, quando chamar GET /documents/:id/download, então recebe o arquivo binário correspondente |
+| RF-05 | O sistema deve rejeitar upload sem arquivo | Alta | Dado uma requisição sem arquivo em POST /upload, então retorna 400 com mensagem de erro clara |
+| RF-06 | O sistema deve retornar erro para id inexistente no download | Alta | Dado um id inexistente, quando chamar GET /documents/:id/download, então retorna 404 |
+| RF-07 | O sistema deve manter endpoint de saúde | Média | Quando chamar GET /health, então retorna 200 com status ok |
+ 
+## 4. Requisitos não funcionais
+ 
+| ID | Requisito | Critério de aceite |
+| --- | --- | --- |
+| RNF-01 | Armazenamento local obrigatório com multer + diskStorage | Configuração de upload usa multer e grava em backend/storage |
+| RNF-02 | Metadados em memória nesta fase | Não há dependência de banco para metadados |
+| RNF-03 | Arquitetura em camadas (routes -> controllers -> services -> repositories) | Código backend organizado em pastas e fluxo de dependências respeitado |
+| RNF-04 | Configuração por variáveis de ambiente (12-Factor) | Porta, limites e caminhos configuráveis via process.env com defaults seguros |
+| RNF-05 | Respostas HTTP consistentes | Erros retornam JSON padronizado com code e message |
+| RNF-06 | Manter simplicidade (KISS/YAGNI) | Sem abstrações ou infraestrutura não necessária para o escopo inicial |
+ 
 ## 5. Modelo de dados
-
-### 5.1 Entidade `DocumentMetadata`
-
-| Campo | Tipo | Obrigatorio | Exposto na API | Descricao |
-| ----- | ---- | ----------- | -------------- | --------- |
-| id | string | Sim | Sim | Identificador unico do documento |
-| originalName | string | Sim | Sim | Nome original enviado pelo cliente |
-| mimeType | string | Sim | Sim | Tipo MIME detectado no upload |
-| size | number | Sim | Sim | Tamanho do arquivo em bytes |
-| uploadedAt | string (ISO 8601) | Sim | Sim | Data e hora do upload em UTC |
-| owner | string | Sim | Sim | Identificador textual do dono do documento |
-| storageFilename | string | Sim | Nao | Nome interno gerado para arquivo no disco |
-| storagePath | string | Sim | Nao | Caminho absoluto/local do arquivo salvo |
-
-### 5.2 Regras de negocio dos metadados
-
-- `id` deve ser unico no repositorio em memoria.
-- `owner` deve ser string nao vazia apos trim.
-- `uploadedAt` deve ser gerado pelo backend no momento da persistencia.
-- `storagePath` e `storageFilename` sao dados internos e nao devem ser
-	retornados em listagem publica para reduzir exposicao de infraestrutura.
-
+ 
+### 5.1 Entidade DocumentMetadata
+ 
+| Campo | Tipo | Obrigatório | Descrição |
+| --- | --- | --- | --- |
+| id | string | Sim | Identificador único lógico do documento |
+| originalName | string | Sim | Nome original do arquivo enviado |
+| storedName | string | Sim | Nome do arquivo persistido no disco |
+| mimeType | string | Sim | MIME type informado pelo upload |
+| size | number | Sim | Tamanho em bytes |
+| uploadedAt | string (ISO 8601) | Sim | Data e hora UTC do upload |
+| owner | string | Sim | Identificador textual do usuário dono |
+| storagePath | string | Sim | Caminho absoluto ou relativo interno do arquivo no backend/storage |
+ 
+### 5.2 Regras de negócio dos metadados
+ 
+- id deve ser único por documento.
+- uploadedAt deve ser gerado no servidor.
+- storagePath não deve ser exposto integralmente em respostas públicas quando não necessário.
+- owner é obrigatório para distinguir gestão simples por usuário.
+ 
+### 5.3 Estrutura em memória
+ 
+- Repositório mantém coleção em memória (exemplo: array ou map) de DocumentMetadata.
+- O conteúdo em memória é reiniciado quando o processo do backend reinicia.
+ 
 ## 6. Contratos de API
-
-### 6.1 Convencoes gerais
-
-- Base URL em desenvolvimento: `http://localhost:3000`
-- Frontend consome via `/api` (proxy Vite)
-- Resposta de erro padrao:
-
+ 
+Base URL (backend): /  
+Base URL (frontend via proxy Vite): /api
+ 
+### 6.1 GET /health
+ 
+Objetivo: verificação de disponibilidade da API.
+ 
+Resposta 200:
+ 
 ```json
 {
-	"error": {
-		"code": "STRING_CODE",
-		"message": "Mensagem legivel",
-		"details": {}
-	}
+  "status": "ok"
 }
 ```
-
-`details` e opcional.
-
+ 
 ### 6.2 POST /upload
-
-Realiza upload de documento.
-
-- Metodo: `POST`
-- Path: `/upload`
-- Content-Type: `multipart/form-data`
-
-Campos de entrada:
-
-- `file`: arquivo binario (obrigatorio)
-- `owner`: texto (obrigatorio)
-
-Regras de validacao:
-
-- Tipos permitidos: `application/pdf`, `application/msword`,
-	`application/vnd.openxmlformats-officedocument.wordprocessingml.document`,
-	`text/plain`, `image/png`, `image/jpeg`
-- Tamanho maximo: `10 MB`
-
-Resposta de sucesso (`201 Created`):
-
+ 
+Objetivo: receber um documento e registrar metadados.
+ 
+Request:
+ 
+- Content-Type: multipart/form-data
+- Campo de arquivo: file
+- Campo textual obrigatório: owner
+ 
+Resposta 201 (sucesso):
+ 
 ```json
 {
-	"id": "doc_123",
-	"originalName": "contrato.pdf",
-	"mimeType": "application/pdf",
-	"size": 24567,
-	"uploadedAt": "2026-08-05T12:10:30.000Z",
-	"owner": "user-001"
+  "id": "doc_01JABCDEF123",
+  "originalName": "contrato.pdf",
+  "storedName": "1722863490-contrato.pdf",
+  "mimeType": "application/pdf",
+  "size": 245901,
+  "uploadedAt": "2026-08-05T12:00:00.000Z",
+  "owner": "user-123"
 }
 ```
-
-Erros esperados:
-
-- `400 Bad Request` - `MISSING_FILE`
-- `400 Bad Request` - `INVALID_OWNER`
-- `413 Payload Too Large` - `FILE_TOO_LARGE`
-- `415 Unsupported Media Type` - `INVALID_FILE_TYPE`
-- `500 Internal Server Error` - `UPLOAD_INTERNAL_ERROR`
-
-### 6.3 GET /documents
-
-Lista metadados dos documentos.
-
-- Metodo: `GET`
-- Path: `/documents`
-
-Resposta de sucesso (`200 OK`):
-
+ 
+Resposta 400 (validação):
+ 
 ```json
-[ 
-	{
-		"id": "doc_123",
-		"originalName": "contrato.pdf",
-		"mimeType": "application/pdf",
-		"size": 24567,
-		"uploadedAt": "2026-08-05T12:10:30.000Z",
-		"owner": "user-001"
-	}
+{
+  "error": {
+    "code": "INVALID_UPLOAD",
+    "message": "Arquivo e owner são obrigatórios."
+  }
+}
+```
+ 
+Resposta 500 (falha interna):
+ 
+```json
+{
+  "error": {
+    "code": "UPLOAD_FAILED",
+    "message": "Não foi possível concluir o upload."
+  }
+}
+```
+ 
+### 6.3 GET /documents
+ 
+Objetivo: listar metadados dos documentos.
+ 
+Query params opcionais:
+ 
+- owner: filtra documentos por dono
+ 
+Resposta 200:
+ 
+```json
+[
+  {
+    "id": "doc_01JABCDEF123",
+    "originalName": "contrato.pdf",
+    "storedName": "1722863490-contrato.pdf",
+    "mimeType": "application/pdf",
+    "size": 245901,
+    "uploadedAt": "2026-08-05T12:00:00.000Z",
+    "owner": "user-123"
+  }
 ]
 ```
-
-Regras:
-
-- Lista completa (sem paginacao nesta fase)
-- Ordenacao por `uploadedAt` descendente
-
-Erros esperados:
-
-- `500 Internal Server Error` - `LIST_INTERNAL_ERROR`
-
+ 
 ### 6.4 GET /documents/:id/download
-
-Baixa um documento existente.
-
-- Metodo: `GET`
-- Path: `/documents/:id/download`
-
-Parametros de rota:
-
-- `id`: identificador do documento (obrigatorio)
-
-Resposta de sucesso (`200 OK`):
-
-- Corpo binario do arquivo
-- Cabecalhos esperados:
-	- `Content-Type`: MIME do arquivo
-	- `Content-Disposition`: `attachment; filename="<originalName>"`
-
-Erros esperados:
-
-- `404 Not Found` - `DOCUMENT_NOT_FOUND`
-- `404 Not Found` - `FILE_NOT_FOUND_ON_STORAGE`
-- `500 Internal Server Error` - `DOWNLOAD_INTERNAL_ERROR`
-
-### 6.5 GET /health
-
-Endpoint operacional de saude da aplicacao.
-
-- Metodo: `GET`
-- Path: `/health`
-- Sucesso: `200 OK`
-
-Exemplo de resposta:
-
+ 
+Objetivo: baixar o conteúdo binário de um documento por id.
+ 
+Parâmetros de rota:
+ 
+- id: identificador do documento
+ 
+Resposta 200:
+ 
+- Conteúdo binário do arquivo
+- Headers esperados:
+- Content-Type: conforme mimeType do arquivo
+- Content-Disposition: attachment; filename="<originalName>"
+ 
+Resposta 404:
+ 
 ```json
 {
-	"status": "ok"
+  "error": {
+    "code": "DOCUMENT_NOT_FOUND",
+    "message": "Documento não encontrado."
+  }
 }
 ```
-
-## 7. Decisoes arquiteturais
-
+ 
+Resposta 500:
+ 
+```json
+{
+  "error": {
+    "code": "DOWNLOAD_FAILED",
+    "message": "Não foi possível realizar o download."
+  }
+}
+```
+ 
+## 7. Decisões arquiteturais
+ 
 ### 7.1 Backend (Clean Architecture simples)
-
-- `routes/`: mapeiam endpoints HTTP e delegam para controllers.
-- `controllers/`: traduzem HTTP para chamadas de servico, validam entrada
-	basica e definem status de resposta.
-- `services/`: concentram regras de negocio de upload/listagem/download.
-- `repositories/`: persistencia dos metadados em memoria e consultas por id.
-
-Direcao de dependencia obrigatoria:
-
-- `routes -> controllers -> services -> repositories`
-
-### 7.2 Persistencia e armazenamento
-
-- Binarios gravados em `backend/storage` usando `multer.diskStorage`.
-- Metadados mantidos em repositorio em memoria (array/map), sem banco.
-- Em reinicio do processo, metadados sao perdidos (comportamento esperado
-	nesta fase).
-
+ 
+Fluxo obrigatório de dependências:
+ 
+- routes recebem requisições e encaminham para controllers
+- controllers validam entrada e traduzem respostas HTTP
+- services executam regras de negócio
+- repositories persistem e consultam metadados em memória e localização do arquivo
+ 
+Estrutura alvo:
+ 
+- backend/src/routes/documentRoutes.js
+- backend/src/controllers/documentController.js
+- backend/src/services/documentService.js
+- backend/src/repositories/documentRepository.js
+- backend/src/repositories/fileStorageRepository.js
+ 
+### 7.2 Armazenamento local
+ 
+- Upload implementado com multer e diskStorage.
+- Diretório padrão de persistência: backend/storage.
+- Nome de arquivo persistido deve evitar colisões (timestamp + sufixo aleatório).
+- Nenhum provedor externo de arquivos deve ser utilizado.
+ 
 ### 7.3 Frontend
-
-- React com componentes funcionais e hooks.
-- Camada de acesso HTTP em `frontend/src/services` usando `fetch`.
-- Chamadas para backend com prefixo `/api` para usar o proxy do Vite.
-
-## 8. Plano de execucao em etapas
-
-### Etapa 1 - Fundacao do backend
-
-- Criar configuracao central (porta, limite de upload, pasta de storage).
-- Criar repositorio em memoria para `DocumentMetadata`.
-- Configurar `multer.diskStorage` com validacoes de tipo e tamanho.
-
-Entregavel: infraestrutura base para upload local e metadados em memoria.
-
-### Etapa 2 - Regras de negocio (services)
-
-- Implementar servico de upload com criacao de metadados.
-- Implementar servico de listagem ordenada por data.
-- Implementar servico de recuperacao para download por id.
-
-Entregavel: regras de negocio desacopladas de HTTP.
-
-### Etapa 3 - Camada HTTP (controllers e routes)
-
-- Implementar controllers para upload, listagem e download.
-- Registrar rotas `POST /upload`, `GET /documents`,
-	`GET /documents/:id/download` e `GET /health`.
-- Implementar middleware de tratamento de erro padronizado.
-
-Entregavel: API funcional com contratos definidos na secao 6.
-
-### Etapa 4 - Frontend integrado
-
-- Criar servicos de API (`uploadDocument`, `listDocuments`, `downloadDocument`).
-- Implementar pagina principal com formulario de upload e tabela de documentos.
-- Implementar feedback de sucesso/erro e acao de download.
-
-Entregavel: fluxo completo de usuario no navegador usando `/api`.
-
-### Etapa 5 - Qualidade e verificacao
-
-- Backend: testes de contrato HTTP com `node:test` para sucesso e falhas.
-- Validar cenarios de erro (tipo invalido, tamanho excedido, id inexistente).
-- Revisar conformidade arquitetural por camada.
-
-Entregavel: evidencias de qualidade e aderencia ao escopo.
-
-## 9. Estrategia de testes
-
-### 9.1 Backend
-
-- `POST /upload`: sucesso, falta de arquivo, owner invalido, tipo invalido,
-	tamanho excedido.
-- `GET /documents`: lista vazia, lista com ordenacao correta.
-- `GET /documents/:id/download`: sucesso, id inexistente, arquivo ausente.
-- `GET /health`: retorno 200.
-
-### 9.2 Frontend
-
-- Fluxo de upload com atualizacao da listagem.
-- Renderizacao de mensagens de erro da API.
-- Acao de download acionando endpoint correto.
-
-### 9.3 Criterios de pronto
-
-- Todos os endpoints retornam os codigos e payloads previstos.
-- Fluxo de upload, listagem e download funcionando de ponta a ponta em dev.
-- Estrutura backend respeita separacao de camadas definida.
-
-## 10. Riscos e mitigacoes
-
-- Risco: perda de metadados ao reiniciar processo.
-	Mitigacao: explicitar comportamento na documentacao e tratar como limite do
-	MVP.
-- Risco: divergencia entre memoria e disco.
-	Mitigacao: validar existencia do arquivo antes de download e retornar erro
-	especifico.
-- Risco: crescimento de memoria em uso prolongado.
-	Mitigacao: definir limite operacional para ambiente local e evoluir para
-	persistencia duravel em fase futura.
-
-
+ 
+- Componentes React consomem API com fetch via prefixo /api.
+- Serviços de frontend centralizam chamadas HTTP em frontend/src/services.
+ 
+### 7.4 Tratamento de erros
+ 
+- Erros esperados de validação e recurso inexistente retornam 4xx.
+- Erros inesperados retornam 500 com mensagem neutra.
+- Stack trace não deve ser exposta na resposta HTTP.
+ 
+## 8. Plano de execução em etapas
+ 
+### Etapa 1 - Estrutura das camadas backend
+ 
+Objetivo:
+ 
+- Criar a espinha dorsal routes, controllers, services e repositories.
+ 
+Arquivos:
+ 
+- Criar backend/src/routes/documentRoutes.js
+- Criar backend/src/controllers/documentController.js
+- Criar backend/src/services/documentService.js
+- Criar backend/src/repositories/documentRepository.js
+- Ajustar backend/src/app.js para registrar rotas
+ 
+Critérios de aceite:
+ 
+- Aplicação sobe com as rotas registradas sem quebrar GET /health.
+ 
+### Etapa 2 - Upload com multer e persistência local
+ 
+Objetivo:
+ 
+- Implementar POST /upload com gravação em backend/storage.
+ 
+Arquivos:
+ 
+- Criar backend/src/repositories/fileStorageRepository.js
+- Integrar multer diskStorage em routes ou adapter dedicado
+- Completar controller/service/repository para salvar metadados em memória
+ 
+Critérios de aceite:
+ 
+- Upload válido retorna 201 com metadados.
+- Upload sem arquivo ou owner retorna 400.
+ 
+### Etapa 3 - Listagem de documentos
+ 
+Objetivo:
+ 
+- Implementar GET /documents com retorno de metadados.
+ 
+Arquivos:
+ 
+- Atualizar backend/src/controllers/documentController.js
+- Atualizar backend/src/services/documentService.js
+- Atualizar backend/src/repositories/documentRepository.js
+ 
+Critérios de aceite:
+ 
+- Lista retorna array JSON.
+- Filtro opcional por owner funciona.
+ 
+### Etapa 4 - Download por identificador
+ 
+Objetivo:
+ 
+- Implementar GET /documents/:id/download.
+ 
+Arquivos:
+ 
+- Atualizar backend/src/controllers/documentController.js
+- Atualizar backend/src/services/documentService.js
+- Atualizar backend/src/repositories/documentRepository.js
+- Atualizar backend/src/repositories/fileStorageRepository.js
+ 
+Critérios de aceite:
+ 
+- Download de id existente retorna arquivo binário com headers corretos.
+- Id inexistente retorna 404.
+ 
+### Etapa 5 - Testes de backend
+ 
+Objetivo:
+ 
+- Cobrir fluxo principal e erros esperados com node:test.
+ 
+Arquivos:
+ 
+- Atualizar backend/test/app.test.js
+- Criar testes para upload, listagem e download
+ 
+Critérios de aceite:
+ 
+- Testes contemplam cenários de sucesso e falha.
+- Execução de testes passa sem regressão do endpoint de saúde.
+ 
+### Etapa 6 - Integração frontend mínima
+ 
+Objetivo:
+ 
+- Consumir API no frontend para upload/listagem/download.
+ 
+Arquivos:
+ 
+- Criar ou atualizar frontend/src/services/documentService.js
+- Criar ou atualizar páginas/componentes em frontend/src/pages e frontend/src/components
+ 
+Critérios de aceite:
+ 
+- Usuário consegue enviar, visualizar e baixar documentos pela interface.
+ 
+### Etapa 7 - Hardening e validações finais
+ 
+Objetivo:
+ 
+- Padronizar erros, revisar variáveis de ambiente e validar restrições.
+ 
+Arquivos:
+ 
+- Revisar backend/src/app.js
+- Revisar controllers/services/repositories
+- Atualizar documentação complementar, se necessário
+ 
+Critérios de aceite:
+ 
+- Projeto respeita Clean Architecture simples.
+- Persistência local com multer permanece como única estratégia de armazenamento.
+- Documentação e comportamento da API estão consistentes.
+ 
+## 9. Riscos e mitigação
+ 
+| Risco | Impacto | Mitigação |
+| --- | --- | --- |
+| Perda de metadados ao reiniciar servidor | Médio | Registrar claramente limitação da fase e planejar evolução para banco em próximo ciclo |
+| Colisão de nomes de arquivo no storage | Médio | Estratégia de nome único no diskStorage |
+| Upload de arquivos inválidos ou sem owner | Alto | Validação explícita em controller + testes |
+| Acoplamento entre camadas | Médio | Revisão de dependências seguindo fluxo routes -> controllers -> services -> repositories |
+ 
+## 10. Definição de pronto (DoD)
+ 
+- Endpoints GET /health, POST /upload, GET /documents e GET /documents/:id/download funcionam conforme contrato.
+- Estrutura de backend está organizada nas quatro camadas definidas.
+- Arquivos são gravados localmente em backend/storage via multer diskStorage.
+- Metadados ficam em memória na fase atual.
+- Testes automatizados do backend cobrem fluxo principal.
+- Frontend consegue integrar com backend via /api para as operações principais.
